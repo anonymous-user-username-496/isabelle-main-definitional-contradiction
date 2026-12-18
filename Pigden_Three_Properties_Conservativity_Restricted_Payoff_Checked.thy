@@ -1546,7 +1546,12 @@ fun run_and_export_second_false
     export_second_false thy false_thm
   end
 
-val _ = run_and_export_second_false
+val result =
+  run_and_export_second_false
+    thy
+    preferred_tac
+    rejected_tac
+    theorem_states
 (*
   Example call shape (the names below stand for concrete values supplied
   by the surrounding development, not definitions made by this theory):
