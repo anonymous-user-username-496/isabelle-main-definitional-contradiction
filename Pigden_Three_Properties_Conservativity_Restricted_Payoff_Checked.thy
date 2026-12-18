@@ -1546,6 +1546,7 @@ fun run_and_export_second_false
     export_second_false thy false_thm
   end
 
+val _ = run_and_export_second_false
 (*
   Example call shape (the names below stand for concrete values supplied
   by the surrounding development, not definitions made by this theory):
