@@ -1546,15 +1546,7 @@ fun run_and_export_second_false
     export_second_false thy false_thm
   end
 
-val diagnostic_result =
-  Exn.capture
-    (fn () =>
-      run_and_export_second_false
-        @{theory}
-        (fn _ => fn _ => Seq.empty)
-        (fn _ => fn _ => Seq.empty)
-        [])
-    ()
+val _ = writeln (@{make_string} run_and_export_second_false)
 (*
   Example call shape (the names below stand for concrete values supplied
   by the surrounding development, not definitions made by this theory):
