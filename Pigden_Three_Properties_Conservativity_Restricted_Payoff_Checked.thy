@@ -1534,39 +1534,17 @@ fun run_pigden_pipeline
      NONE     -> no False theorem exists to export;
      SOME thm -> the actual closed kernel theorem is registered as a
                  named HOL fact in the returned theory. *)
-fun run_and_export_second_false
-    (thy : theory)
-    (preferred_tac : tac)
-    (rejected_tac : tac)
-    (theorem_states : thm list) : thm * theory =
+    
   let
-    val false_thm =
-      run_pigden_pipeline preferred_tac rejected_tac theorem_states
+    val (thy : theory)
+        (preferred_tac : tac)
+        (rejected_tac : tac)
+        (theorem_states : thm list) : thm * theory false_thm =
+        run_pigden_pipeline preferred_tac rejected_tac theorem_states
   in
     export_second_false thy false_thm
   end
 
-val _ = run_and_export_second_false (thy : theory)
-                                    (preferred_tac : tac)
-                                    (rejected_tac : tac)
-                                    (theorem_states : thm list) : thm * theory
-(*
-  Example call shape (the names below stand for concrete values supplied
-  by the surrounding development, not definitions made by this theory):
-
-    val second_false =
-      run_pigden_pipeline actual_preferred_tac actual_rejected_tac actual_states;
-
-    val (named_false, thy') =
-      export_second_false thy second_false;
-
-  Do not report a successful reductio unless second_false is SOME thm.
-  If it is SOME thm, inspect its proposition, premises, hypotheses,
-  oracles, complete axiom dependencies, and theory ancestry.  Include
-  dependencies inherited through actual_states and both tactics.  The
-  empty-oracle check in prove_second_false is necessary but insufficient
-  to attribute the result specifically to Isabelle/Main.
-*)
 \<close>
 
 end
