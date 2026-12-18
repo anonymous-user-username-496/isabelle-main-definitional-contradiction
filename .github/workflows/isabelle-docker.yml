@@ -29,4 +29,4 @@ jobs:
           docker run --rm \
             --volume "$GITHUB_WORKSPACE:/workspace" \
             makarius/isabelle:Isabelle2025-2 \
-            build -v -o threads=1 -o parallel_proofs=O -D /workspace
+            build -v -o threads=1 -o parallel_proofs=0 -D /workspace
