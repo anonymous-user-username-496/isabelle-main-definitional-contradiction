@@ -1536,11 +1536,11 @@ fun run_pigden_pipeline
                  named HOL fact in the returned theory. *)
     
   let
-    val (thy : theory)
-        (preferred_tac : tac)
-        (rejected_tac : tac)
-        (theorem_states : thm list) : thm * theory false_thm =
-        run_pigden_pipeline preferred_tac rejected_tac theorem_states
+    val false_thm (thy : theory)
+                  (preferred_tac : tac)
+                  (rejected_tac : tac)
+                  (theorem_states : thm list) : thm * theory  =
+                  run_pigden_pipeline preferred_tac rejected_tac theorem_states
   in
     export_second_false thy false_thm
   end
