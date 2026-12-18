@@ -14,17 +14,15 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      - name: Check out repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Pull official Isabelle2026 Docker image
+      - name: Pull official Isabelle2026 image
         run: docker pull makarius/isabelle:Isabelle2026
 
       - name: Build Isabelle session
-        shell: bash
         run: |
           docker run --rm \
             --volume "$GITHUB_WORKSPACE:/workspace" \
-            --workdir /workspace \
             makarius/isabelle:Isabelle2026 \
-            build -v -D .
+            build -v -D /workspace
