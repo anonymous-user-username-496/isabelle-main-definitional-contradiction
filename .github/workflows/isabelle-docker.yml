@@ -17,7 +17,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
+      - name: Add swap space
+        uses: pierotofy/set-swap-space@master
+        with:
+         swap-size-gb: 16
       - name: Pull Isabelle2025-2
         run: docker pull makarius/isabelle:Isabelle2025-2
 
@@ -26,4 +29,4 @@ jobs:
           docker run --rm \
             --volume "$GITHUB_WORKSPACE:/workspace" \
             makarius/isabelle:Isabelle2025-2 \
-            build -v -D /workspace
+            build -v -o threads=1 -o parallel_proofs=O -D /workspace
