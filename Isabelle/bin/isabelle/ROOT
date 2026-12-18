@@ -1,3 +1,0 @@
-session Argument_Audit = "Main" +
-  theories
-    Morality_Argument_Audit_Strict_Verified
