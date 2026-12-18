@@ -1,3 +1,4 @@
+
 name: Isabelle
 
 on:
@@ -17,12 +18,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Pull official Isabelle2026 image
-        run: docker pull makarius/isabelle:Isabelle2026
+      - name: Pull Isabelle2025-2
+        run: docker pull makarius/isabelle:Isabelle2025-2
 
       - name: Build Isabelle session
         run: |
           docker run --rm \
             --volume "$GITHUB_WORKSPACE:/workspace" \
-            makarius/isabelle:Isabelle2026 \
+            makarius/isabelle:Isabelle2025-2 \
             build -v -D /workspace
