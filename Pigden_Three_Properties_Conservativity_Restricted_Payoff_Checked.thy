@@ -1546,7 +1546,10 @@ fun run_and_export_second_false
     export_second_false thy false_thm
   end
 
-val _ = writeln (@{make_string} run_and_export_second_false)
+val _ = run_and_export_second_false (thy : theory)
+                                    (preferred_tac : tac)
+                                    (rejected_tac : tac)
+                                    (theorem_states : thm list) : thm * theory
 (*
   Example call shape (the names below stand for concrete values supplied
   by the surrounding development, not definitions made by this theory):
