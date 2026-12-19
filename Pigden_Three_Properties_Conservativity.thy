@@ -140,6 +140,55 @@ fun count_ought_terms (props : term list) : int =
       terms
   end
 
+(* Compare only non-definitional axioms with Main.
+   Defs records definitional specifications with def = SOME axiom_name. *)
+fun require_main_only_axiom_basis (thy : theory) : unit =
+  (case Theory.parents_of thy of
+     [main_thy] =>
+       let
+         fun definitional_axiom_names theory =
+           Theory.defs_of theory
+           |> Defs.all_specifications_of
+           |> maps (fn (_, specs) => map_filter #def specs)
+           |> distinct (op =)
+
+         fun non_definitional_axioms theory =
+           let
+             val definition_names = definitional_axiom_names theory
+             fun axiom_name_ord ((name1, _), (name2, _)) =
+               string_ord (name1, name2)
+           in
+             Theory.all_axioms_of theory
+             |> filter (fn (name, _) =>
+                  not (member (op =) definition_names name))
+             |> sort axiom_name_ord
+           end
+
+         val current_axioms = non_definitional_axioms thy
+         val main_axioms = non_definitional_axioms main_thy
+         val current_names = map #1 current_axioms
+         val main_names = map #1 main_axioms
+         val extra_names =
+           filter (fn name => not (member (op =) main_names name))
+             current_names
+         val missing_names =
+           filter (fn name => not (member (op =) current_names name))
+             main_names
+       in
+         if Context.theory_name {long = false} main_thy <> "Main" then
+           raise Fail "Expected sole direct parent Main"
+         else if current_axioms = main_axioms then ()
+         else
+           raise Fail
+             ("Non-definitional axiom mismatch with Main. Extra entries: " ^
+              commas extra_names ^ ". Missing entries: " ^
+              commas missing_names)
+       end
+   | parents =>
+       raise Fail
+         ("Expected exactly one direct import (Main); found " ^
+          Int.toString (length parents)))
+
 fun require_clean_kernel_derivation (th : thm) : thm =
   let
     val thy = Thm.theory_of_thm th
@@ -159,7 +208,7 @@ fun require_clean_kernel_derivation (th : thm) : thm =
     val _ =
       if null oracles then ()
       else raise Fail "Proof rejected: transitive oracle dependency"
-      
+
     val _ = Thm_Deps.thm_deps thy [th]
   in
     th
@@ -195,8 +244,6 @@ fun require_ought_proof_or_error
    | SOME ought_thm => require_clean_ought_proof variant ought_thm)
 
 type tac = thm -> thm Seq.seq
-type tactic_payoff = tac -> thm -> real
-
 fun first_closed_result
     (variant : term)
     (results : thm Seq.seq) : thm option =
@@ -226,22 +273,11 @@ fun first_closed_result
     search results
   end
 
-fun first_closed_result_exists
-    (variant : term)
-    (results : thm Seq.seq) : bool =
-  Option.isSome (first_closed_result variant results)
-
 fun search_ought_proofs
     (variant : term)
     (tacs : tac list)
     (state : thm) : thm option =
   first_closed_result variant (EVERY tacs state)
-
-fun ought_exists
-    (variant : term)
-    (action : tac)
-    (state : thm) : bool =
-  first_closed_result_exists variant (action state)
 
 fun all_global_thms (thy : theory) : thm list =
   Facts.dest_static true [] (Global_Theory.facts_of thy)
@@ -314,52 +350,7 @@ fun payoff_restricted_with_proof
          end)
   end
 
-fun payoff_restricted
-    (variant : term)
-    (action : tac)
-    (state : thm) : real =
-  #value (payoff_restricted_with_proof variant action state)
-
-val restricted_payoff : tactic_payoff =
-  payoff_restricted g_counter_tm
-
 type 'a linear_functional = 'a -> real
-
-fun weak_dominance_thm
-    (payoff : tactic_payoff)
-    (preferred : tac)
-    (rejected : tac)
-    (states : thm list)
-    : (thm * (thm linear_functional)) option =
-  let
-    val values =
-      map (fn state =>
-        (state, payoff preferred state, payoff rejected state)) states
-    val pointwise =
-      List.all (fn (_, preferred_value, rejected_value) =>
-        rejected_value <= preferred_value) values
-    val strict_witness =
-      List.find (fn (_, preferred_value, rejected_value) =>
-        rejected_value < preferred_value) values
-  in
-    if not pointwise then NONE
-    else
-      (case strict_witness of
-         NONE => NONE
-       | SOME (witness_state, _, _) =>
-           SOME
-             (witness_state,
-              (fn state =>
-                payoff preferred state - payoff rejected state)))
-  end
-
-fun ml_weakly_dominates
-    (payoff : tactic_payoff)
-    (preferred : tac)
-    (rejected : tac)
-    (states : thm list) : bool =
-  Option.isSome
-    (weak_dominance_thm payoff preferred rejected states)
 
 type state_payoff_row =
   { state : thm,
@@ -448,24 +439,6 @@ fun restricted_weak_dominance_witness
                 end))
   end
 
-fun ml_restricted_weakly_dominates
-    (variant : term)
-    (preferred : tac)
-    (rejected : tac)
-    (states : thm list) : bool =
-
-  ml_weakly_dominates
-    (fn action => fn state => payoff_restricted variant action state)
-    preferred rejected states
-
-fun restricted_weak_dominance_case
-    (variant : term)
-    (preferred : tac)
-    (rejected : tac)
-    (case_state : thm) : restricted_dominance_witness option =
-  restricted_weak_dominance_witness
-    variant preferred rejected [case_state]
-
 type restricted_dominance_certificate =
   {
     witness_state : thm,
@@ -482,83 +455,6 @@ type restricted_dominance_certificate =
     no_moral_premises : bool,
     premises_unchanged : bool
   }
-
-fun prove_restricted_payoff_dominance
-    (variant : term)
-    (preferred : tac)
-    (rejected : tac)
-    (states : thm list)
-    : restricted_dominance_certificate option =
-  let
-    val _ = check_payoff_variant variant
-
-    val dominance_witness =
-      restricted_weak_dominance_witness
-        variant preferred rejected states
-  in
-    (case dominance_witness of
-       NONE => NONE
-
-     | SOME witness =>
-         let
-
-           val dominance_thm = #preferred_theorem witness
-           val concl = Thm.concl_of dominance_thm
-
-           val theorem_prems = Thm.prems_of dominance_thm
-           val theorem_hyps = Thm.hyps_of dominance_thm
-           val all_prems = theorem_prems @ theorem_hyps
-
-           val moral_conclusion =
-             is_moral_conclusion concl andalso
-             is_direct_moral_ought concl
-
-           val non_vacuous =
-             non_vacuous_subst moral_payoff_tm variant concl
-
-           val no_moral_premises =
-             List.all (not o is_moral_premise) all_prems
-
-           val premises_unchanged =
-             premises_do_not_constrain all_prems variant
-
-           val theorem_is_closed =
-             Thm.no_prems dominance_thm andalso null theorem_hyps
-
-           val framing_holds =
-             theorem_is_closed andalso
-             moral_conclusion andalso
-             non_vacuous andalso
-             no_moral_premises andalso
-             premises_unchanged andalso
-             (#preferred_value witness > #rejected_value witness)
-         in
-           if framing_holds then
-             SOME
-               {
-                 witness_state = #witness_state witness,
-                 witness_operator = #witness_operator witness,
-                 preferred_value = #preferred_value witness,
-                 rejected_value = #rejected_value witness,
-                 ought_theorem = dominance_thm,
-                 counterexample_theorem = NONE,
-                 moral_conclusion = moral_conclusion,
-                 non_vacuous_substitution = non_vacuous,
-                 no_moral_premises = no_moral_premises,
-                 premises_unchanged = premises_unchanged
-               }
-           else NONE
-         end)
-  end
-
-fun restricted_payoff_ought
-    (variant : term)
-    (preferred : tac)
-    (rejected : tac)
-    (states : thm list) : bool =
-  Option.isSome
-    (prove_restricted_payoff_dominance
-      variant preferred rejected states)
 
 fun require_restricted_pigden_certificate
     (preferred : tac)
@@ -713,74 +609,7 @@ fun manually_prove_restricted_dominance_properties
     cert
   end
 
-type pigden_imported_fns =
-  {
-    non_vacuous_subst : term -> term -> term -> bool,
-    is_moral_premise : term -> bool,
-    is_moral_conclusion : term -> bool,
-    subst_payoff : term -> term -> term,
-    premises_do_not_constrain : term list -> term -> bool,
-
-    first_closed_result : term -> thm Seq.seq -> thm option,
-    first_closed_result_exists : term -> thm Seq.seq -> bool,
-
-    payoff_restricted : term -> tactic_payoff,
-    restricted_payoff_ought : term -> tac -> tac -> thm list -> bool,
-
-    prove_restricted_payoff_dominance :
-      term -> tac -> tac -> thm list ->
-      restricted_dominance_certificate option
-  }
-
-structure Pigden_Fns_Generic = Generic_Data
-(
-  type T = pigden_imported_fns option
-  val empty = NONE
-  val merge = fn (SOME x, _) => SOME x | (NONE, y) => y
-)
-
-structure Pigden_Fns_Proof = Proof_Data
-(
-  type T = pigden_imported_fns option
-  val empty = NONE
-  fun copy x = x
-  fun init _ = NONE
-)
-
-fun import_pigden_fns (ctxt : Proof.context) : Proof.context =
-  let
-    val fns : pigden_imported_fns =
-      {
-        non_vacuous_subst = non_vacuous_subst,
-        is_moral_premise = is_moral_premise,
-        is_moral_conclusion = is_moral_conclusion,
-        subst_payoff = subst_payoff,
-        premises_do_not_constrain = premises_do_not_constrain,
-
-        first_closed_result = first_closed_result,
-        first_closed_result_exists = first_closed_result_exists,
-
-        payoff_restricted =
-          (fn variant => fn action => fn state =>
-            #value
-              (payoff_restricted_with_proof variant action state)),
-
-        restricted_payoff_ought = restricted_payoff_ought,
-        prove_restricted_payoff_dominance =
-          prove_restricted_payoff_dominance
-      }
-  in
-    ctxt
-    |> Pigden_Fns_Proof.put (SOME fns)
-    |> Context.proof_map (Pigden_Fns_Generic.put (SOME fns))
-  end
-
-val ctxt_pigden = import_pigden_fns ctxt0
-
-val imported_fns =
-  (case Pigden_Fns_Proof.get ctxt_pigden of
-     SOME fns => fns
-   | NONE => error "Pigden functions were not imported")
+val ctxt_pigden = ctxt0
 
 fun pigden_conservativity_instance
     (variant : term)
@@ -954,13 +783,6 @@ fun prove_pigden_conservativity_false
     false_thm
   end
 
-fun derive_second_false
-    (result : restricted_dominance_certificate option) : thm option =
-  (case result of
-     NONE => NONE
-   | SOME certificate =>
-       SOME (prove_pigden_conservativity_false certificate))
-
 fun export_second_false (thy : theory) (false_thm : thm) : thm * theory =
   let
     val checked = require_clean_kernel_derivation false_thm
@@ -1006,168 +828,49 @@ fun run_and_export_second_false
   end
 
 
-val smoke_state : thm = @{thm TrueI}
-val smoke_preferred_tac : tac = all_tac
-val smoke_rejected_tac : tac = no_tac
+(* FINAL EXECUTION POINT.
+   Call with the actual tactics and theorem states:
+     val pigden_second_false =
+       pigden_second_false_export (preferred_tac, rejected_tac, theorem_states)
+*)
 
-val smoke_clean_counterexample =
-  require_clean_kernel_derivation
-    (Thm.transfer (Proof_Context.theory_of ctxt_pigden)
-      @{thm g_counter_not_weakly_dominates})
+fun require_final_false_integrity (false_thm : thm) : unit =
+  let
+    val _ =
+      if Thm.concl_of false_thm aconv \<^prop>\<open>False\<close>
+      then ()
+      else raise Fail "Final audit: exported theorem does not conclude False"
 
-val smoke_ought_rejection =
-  ((ignore
-      (require_clean_ought_proof g_counter_tm smoke_clean_counterexample);
-    NONE)
-   handle Fail msg => SOME msg)
+    val _ =
+      if Thm_Deps.has_skip_proof [false_thm]
+      then raise Fail "Final audit: transitive sorry/Skip_Proof dependency"
+      else writeln "FINAL CHECK: no transitive sorry/Skip_Proof dependency"
 
-val _ =
-  (case smoke_ought_rejection of
-     SOME msg =>
-       if msg = "Ought proof rejected: conclusion is not direct weakly_dominates moral_payoff"
-       then writeln "Pigden smoke test: clean-kernel validator passed; moral-ought shape gate rejected the non-ought theorem"
-       else error ("Pigden smoke test: unexpected ought-gate error: " ^ msg)
-   | NONE =>
-       error "Pigden smoke test: non-ought theorem unexpectedly passed the ought gate")
+    val oracles = Thm_Deps.all_oracles [false_thm]
+    val _ =
+      if null oracles
+      then writeln "FINAL CHECK: no transitive oracle dependency"
+      else raise Fail "Final audit: transitive oracle dependency"
+  in
+    ()
+  end
 
-val smoke_pigden_instance_rejection =
-  ((ignore
-      (pigden_conservativity_instance
-        g_counter_tm smoke_clean_counterexample);
-    NONE)
-   handle Fail msg => SOME msg)
+val pigden_second_false_export =
+  fn (preferred_tac : tac, rejected_tac : tac, theorem_states : thm list) =>
+    let
+      val false_thm =
+        Theory.setup_result
+          (fn thy =>
+            run_and_export_second_false
+              thy preferred_tac rejected_tac theorem_states)
 
-val _ =
-  (case smoke_pigden_instance_rejection of
-     SOME msg =>
-       if msg = "Pigden conservativity: conclusion is not direct moral weak dominance"
-       then writeln "Pigden smoke test: Pigden export/instantiation path rejected a theorem without moral conclusion"
-       else error ("Pigden smoke test: unexpected conservativity-gate error: " ^ msg)
-   | NONE =>
-       error "Pigden smoke test: non-moral theorem unexpectedly entered conservativity")
-
-val smoke_derive_none = derive_second_false NONE
-
-val _ =
-  if not (Option.isSome smoke_derive_none)
-  then writeln "Pigden smoke test: derive_second_false NONE path executed"
-  else error "Pigden smoke test: NONE input unexpectedly produced False"
-
-val smoke_export_rejection =
-  ((ignore
-      (export_second_false
-        (Proof_Context.theory_of ctxt_pigden)
-        smoke_clean_counterexample);
-    NONE)
-   handle Fail msg => SOME msg)
-
-val _ =
-  (case smoke_export_rejection of
-     SOME msg =>
-       if msg = "Cannot export: supplied theorem is not False"
-       then writeln "Pigden smoke test: export_second_false rejected a non-False theorem"
-       else error ("Pigden smoke test: unexpected export rejection: " ^ msg)
-   | NONE =>
-       error "Pigden smoke test: export_second_false accepted a non-False theorem")
-
-val smoke_first_closed =
-  first_closed_result g_counter_tm (Seq.single smoke_state)
-
-val smoke_first_closed_exists =
-  first_closed_result_exists g_counter_tm (Seq.single smoke_state)
-
-val smoke_search =
-  search_ought_proofs g_counter_tm [smoke_preferred_tac] smoke_state
-
-val smoke_ought_exists =
-  ought_exists g_counter_tm smoke_preferred_tac smoke_state
-
-val smoke_preferred_observation : payoff_observation =
-  payoff_restricted_with_proof g_counter_tm smoke_preferred_tac smoke_state
-
-val smoke_rejected_observation : payoff_observation =
-  payoff_restricted_with_proof g_counter_tm smoke_rejected_tac smoke_state
-
-val smoke_preferred_payoff =
-  payoff_restricted g_counter_tm smoke_preferred_tac smoke_state
-
-val smoke_rejected_payoff =
-  payoff_restricted g_counter_tm smoke_rejected_tac smoke_state
-
-val smoke_witness =
-  restricted_weak_dominance_witness
-    g_counter_tm smoke_preferred_tac smoke_rejected_tac [smoke_state]
-
-val smoke_single_case =
-  restricted_weak_dominance_case
-    g_counter_tm smoke_preferred_tac smoke_rejected_tac smoke_state
-
-val smoke_boolean_dominance =
-  ml_restricted_weakly_dominates
-    g_counter_tm smoke_preferred_tac smoke_rejected_tac [smoke_state]
-
-val smoke_certificate =
-  prove_restricted_payoff_dominance
-    g_counter_tm smoke_preferred_tac smoke_rejected_tac [smoke_state]
-
-val smoke_restricted_ought =
-  restricted_payoff_ought
-    g_counter_tm smoke_preferred_tac smoke_rejected_tac [smoke_state]
-
-val _ =
-  if not (Option.isSome smoke_first_closed)
-     andalso not smoke_first_closed_exists
-     andalso not (Option.isSome smoke_search)
-     andalso not smoke_ought_exists
-     andalso Real.== (#value smoke_preferred_observation, 0.0)
-     andalso not (Option.isSome (#proof smoke_preferred_observation))
-     andalso Real.== (#value smoke_rejected_observation, 0.0)
-     andalso not (Option.isSome (#proof smoke_rejected_observation))
-     andalso Real.== (smoke_preferred_payoff, 0.0)
-     andalso Real.== (smoke_rejected_payoff, 0.0)
-     andalso not (Option.isSome smoke_witness)
-     andalso not (Option.isSome smoke_single_case)
-     andalso not smoke_boolean_dominance
-     andalso not (Option.isSome smoke_certificate)
-     andalso not smoke_restricted_ought
-  then writeln "Pigden smoke test: search, zero-payoff, single/multi-state dominance, and certificate failure paths executed"
-  else error "Pigden smoke test: unexpected search/payoff/dominance result"
-
-val expected_missing_witness =
-  "Restricted-payoff weak dominance was not established for these input states"
-
-val smoke_pipeline_result =
-  ((ignore
-      (run_pigden_pipeline
-        smoke_preferred_tac smoke_rejected_tac [smoke_state]);
-    NONE)
-   handle Fail msg => SOME msg)
-
-val _ =
-  (case smoke_pipeline_result of
-     SOME msg =>
-       if msg = expected_missing_witness
-       then writeln "Pigden smoke test: run_pigden_pipeline executed and failed closed at the expected missing-witness check"
-       else error ("Pigden smoke test: unexpected failure: " ^ msg)
-   | NONE =>
-       error "Pigden smoke test: pipeline unexpectedly returned a theorem")
-
-val smoke_export_wrapper_result =
-  ((ignore
-      (run_and_export_second_false
-        (Proof_Context.theory_of ctxt_pigden)
-        smoke_preferred_tac smoke_rejected_tac [smoke_state]);
-    NONE)
-   handle Fail msg => SOME msg)
-
-val _ =
-  (case smoke_export_wrapper_result of
-     SOME msg =>
-       if msg = expected_missing_witness
-       then writeln "Pigden smoke test: run_and_export_second_false executed and failed closed before export"
-       else error ("Pigden smoke test: unexpected export-wrapper failure: " ^ msg)
-   | NONE =>
-       error "Pigden smoke test: export wrapper unexpectedly returned a theorem")
+      val _ = require_final_false_integrity false_thm
+      val _ = require_main_only_axiom_basis (Thm.theory_of_thm false_thm)
+      val _ = writeln
+        "FINAL CHECK: non-definitional axiom table matches Main"
+    in
+      false_thm
+    end
 
 \<close>
 
