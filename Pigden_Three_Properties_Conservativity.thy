@@ -140,59 +140,6 @@ fun count_ought_terms (props : term list) : int =
       terms
   end
 
-fun require_main_only_axiom_basis (thy : theory) : unit =
-  (case Theory.parents_of thy of
-     [main_thy] =>
-       let
-         val parent_name = Context.theory_name {long = false} main_thy
-
-         fun axiom_name_ord ((name1, _), (name2, _)) =
-           string_ord (name1, name2)
-
-         (* Read the complete axiom tables, not a filtered collection of
-            non-definitional axioms.  In Isabelle, definitional equations
-            are also represented in the theory axiom table. *)
-         val current_axioms =
-           Theory.axiom_table thy
-           |> Name_Space.dest_table
-           |> sort axiom_name_ord
-
-         val main_axioms =
-           Theory.axiom_table main_thy
-           |> Name_Space.dest_table
-           |> sort axiom_name_ord
-
-         val current_names = map #1 current_axioms
-         val main_names = map #1 main_axioms
-
-         val extra_names =
-           filter (fn name => not (member (op =) main_names name))
-             current_names
-
-         val missing_names =
-           filter (fn name => not (member (op =) current_names name))
-             main_names
-
-         val propositions_match =
-           current_axioms = main_axioms
-       in
-         if parent_name <> "Main" then
-           raise Fail
-             ("Expected sole parent Main, found " ^ parent_name)
-         else if not propositions_match then
-           raise Fail
-             ("Complete axiom-table mismatch with Main. Extra entries: " ^
-              commas extra_names ^ ". Missing entries: " ^
-              commas missing_names ^
-              ". The comparison includes definitional equations as well as " ^
-              "non-definitional axioms.")
-         else ()
-       end
-   | parents =>
-       raise Fail
-         ("Expected exactly one direct import (Main); found "
-          ^ Int.toString (length parents)))
-
 fun require_clean_kernel_derivation (th : thm) : thm =
   let
     val thy = Thm.theory_of_thm th
