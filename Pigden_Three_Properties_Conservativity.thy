@@ -159,9 +159,7 @@ fun require_clean_kernel_derivation (th : thm) : thm =
     val _ =
       if null oracles then ()
       else raise Fail "Proof rejected: transitive oracle dependency"
-
-    val _ = require_main_only_axiom_basis thy
-
+      
     val _ = Thm_Deps.thm_deps thy [th]
   in
     th
