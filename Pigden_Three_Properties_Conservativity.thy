@@ -1,4 +1,4 @@
-theory Pigden_Three_Properties_Conservativity_Executed
+theory Pigden_Three_Properties_Conservativity
   imports Main
 begin
 
