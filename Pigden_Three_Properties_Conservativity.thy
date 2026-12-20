@@ -855,24 +855,28 @@ fun require_final_false_integrity (false_thm : thm) : unit =
     ()
   end
 
-val pigden_second_false_export =
-  fn (preferred_tac : tac, rejected_tac : tac, theorem_states : thm list) =>
-    let
-      val false_thm =
-        Theory.setup_result
-          (fn thy =>
-            run_and_export_second_false
-              thy preferred_tac rejected_tac theorem_states)
 
-      val _ = require_final_false_integrity false_thm
-      val _ = require_main_only_axiom_basis (Thm.theory_of_thm false_thm)
-      val _ = writeln
-        "FINAL CHECK: non-definitional axiom table matches Main"
-    in
-      false_thm
-    end
+(* EXECUTE THE PROOF, EXPORT FALSE, AND RUN FINAL AUDITS NOW. *)
+
 val pigden_second_false =
-       pigden_second_false_export (preferred_tac, rejected_tac, theorem_states)
-\<close>
+  let
+    (* This immediately runs the complete derivation and export pipeline. *)
+    val false_thm =
+      Theory.setup_result
+        (fn thy =>
+          run_and_export_second_false
+            thy preferred_tac rejected_tac theorem_states)
 
-end
+    (* Verify the exported theorem really is False. *)
+    val _ = require_final_false_integrity false_thm
+
+    (* Verify the non-definitional axiom basis. *)
+    val _ =
+      require_main_only_axiom_basis
+        (Thm.theory_of_thm false_thm)
+
+    val _ = writeln
+      "SUCCESS: pigden_second_false derived, exported, and audited."
+  in
+    false_thm
+  end
