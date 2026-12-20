@@ -871,7 +871,8 @@ val pigden_second_false_export =
     in
       false_thm
     end
-
+val pigden_second_false =
+       pigden_second_false_export (preferred_tac, rejected_tac, theorem_states)
 \<close>
 
 end
