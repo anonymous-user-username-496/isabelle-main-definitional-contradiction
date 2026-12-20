@@ -855,29 +855,6 @@ fun require_final_false_integrity (false_thm : thm) : unit =
     ()
   end
 
-
-
-(* ACTUAL INPUT DECLARATIONS *)
-val preferred_tac : tac = smoke_preferred_tac
-val rejected_tac : tac = smoke_rejected_tac
-val theorem_states : thm list = [smoke_state]
-
-(* EXECUTE THE PIPELINE AND EXPORT FALSE IMMEDIATELY *)
-val (pigden_second_false, pigden_exported_theory) =
-  Theory.setup_result
-    (fn thy =>
-      run_and_export_second_false
-        thy preferred_tac rejected_tac theorem_states)
-
-(* FINAL INTEGRITY CHECKS *)
-val _ = require_final_false_integrity pigden_second_false
-
-val _ =
-  require_main_only_axiom_basis
-    (Thm.theory_of_thm pigden_second_false)
-
-val _ =
-  writeln "SUCCESS: False derived, exported, and integrity checks passed."
-
+  val _ = require_final_false_integrity false_thm
 \<close>
   end
