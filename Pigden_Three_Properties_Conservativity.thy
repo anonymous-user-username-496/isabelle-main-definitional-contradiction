@@ -879,6 +879,6 @@ val pigden_second_false =
       "SUCCESS: pigden_second_false derived, exported, and audited."
   in
     false_thm
-    
+ end
 \<close>
   end
