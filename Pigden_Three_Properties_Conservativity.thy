@@ -856,29 +856,28 @@ fun require_final_false_integrity (false_thm : thm) : unit =
   end
 
 
-(* EXECUTE THE PROOF, EXPORT FALSE, AND RUN FINAL AUDITS NOW. *)
 
-val pigden_second_false =
-  let
-    (* This immediately runs the complete derivation and export pipeline. *)
-    val false_thm =
-      Theory.setup_result
-        (fn thy =>
-          run_and_export_second_false
-            thy preferred_tac rejected_tac theorem_states)
+(* ACTUAL INPUT DECLARATIONS *)
+val preferred_tac : tac = smoke_preferred_tac
+val rejected_tac : tac = smoke_rejected_tac
+val theorem_states : thm list = [smoke_state]
 
-    (* Verify the exported theorem really is False. *)
-    val _ = require_final_false_integrity false_thm
+(* EXECUTE THE PIPELINE AND EXPORT FALSE IMMEDIATELY *)
+val (pigden_second_false, pigden_exported_theory) =
+  Theory.setup_result
+    (fn thy =>
+      run_and_export_second_false
+        thy preferred_tac rejected_tac theorem_states)
 
-    (* Verify the non-definitional axiom basis. *)
-    val _ =
-      require_main_only_axiom_basis
-        (Thm.theory_of_thm false_thm)
+(* FINAL INTEGRITY CHECKS *)
+val _ = require_final_false_integrity pigden_second_false
 
-    val _ = writeln
-      "SUCCESS: pigden_second_false derived, exported, and audited."
-  in
-    false_thm
- end
+val _ =
+  require_main_only_axiom_basis
+    (Thm.theory_of_thm pigden_second_false)
+
+val _ =
+  writeln "SUCCESS: False derived, exported, and integrity checks passed."
+
 \<close>
   end
