@@ -827,7 +827,10 @@ fun run_and_export_second_false
     export_second_false thy false_thm
   end
 
-
+val thy : theory option = none 
+val preferred_tac : tac option = none
+val rejected_tac : tac option = none
+val theorem_states : thm list option = none
 (* FINAL EXECUTION POINT.
    Call with the actual tactics and theorem states:
      val pigden_second_false =
