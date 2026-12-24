@@ -457,7 +457,7 @@ fun inspect_pigden_identity_clash
       restricted_score_after = after_score }
   end
 
-val sample_nonmoral_premise = HOLogic.mk_Trueprop HOLogic.true_const
+val sample_nonmoral_premise = HOLogic.mk_Trueprop HOLogic.True_const
 val sample_report =
   inspect_pigden_identity_clash sample_moral_conclusion
     [sample_nonmoral_premise]
