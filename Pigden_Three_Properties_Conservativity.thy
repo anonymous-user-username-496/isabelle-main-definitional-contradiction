@@ -481,6 +481,6 @@ val _ =
      writeln "Result: ML identity/disequality clash reproduced.")
   else error "Pigden identity-clash diagnostic failed"
 
-›
+\<close>
 
 end
