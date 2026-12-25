@@ -52,21 +52,19 @@ proof (rule allI)
 qed
 
 (* ML block 1: declare the shared, global moral payoff. *)
-ML \<open>
+ML_export \<open>
 type tac = thm -> thm Seq.seq
 type tactic_payoff = tac -> thm -> real
 
-(* One global constant-output function, polymorphic in both inputs. *)
 val moral_payoff = fn _ => fn _ => 1.0
 
-(* Demonstrate a valid instance at the restricted evaluator's type. *)
 val moral_payoff_at_tactic_payoff_type : tactic_payoff = moral_payoff
 \<close>
 
 (* ML block 2: publish the HOL counterexample objects before scoped lookup.
    This separate command makes the bindings available to the following
    ML command through PolyML's interactive top-level namespace. *)
-ML \<open>
+ML_export \<open>
 val g_counter_term : term = @{term "g_counter_tm"}
 val counterexample_theorem : thm = @{thm g_counter_prop_thm}
 val conclusion_payoff_propositions : thm list = [counterexample_theorem]
