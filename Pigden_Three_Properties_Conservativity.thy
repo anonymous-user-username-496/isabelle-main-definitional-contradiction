@@ -3,24 +3,40 @@ theory Pigden_Three_Properties_Conservativity
 begin
 
 text \<open>
-  The only substantive HOL proposition proved is the counterexample
-  theorem: g_counter_tm returns 1 for every input.
+  The only substantive HOL proposition proved is the constant-one
+  counterexample theorem for g_counter_tm.
 
-  Premise/conclusion classification, moral-expression detection,
-  payoff substitution, non-vacuity checking, restricted-payoff
-  evaluation and the candidate-property checks are ML-level.
+  The ML experiment has one global, polymorphic higher-order identifier:
+      moral_payoff : 'a -> 'a
 
-  The global moral_payoff identifier is compiled explicitly into
-  Poly/ML's actual global namespace using PolyML.Compiler.CPNameSpace.
+  It is compiled into PolyML.globalNameSpace. It takes an actual ML
+  function value and returns that same value. The experiment then
+  specializes this one global identifier by actual compiler applications:
+      moral_payoff restricted_payoff
+      moral_payoff g_counter_payoff
 
-  Isabelle/ML does not expose the Standard ML `ref` constructor as
-  a bare identifier. The character reader therefore uses
-  Unsynchronized.ref. It uses size and String.sub to supply the
-  char option stream required by PolyML.compiler.
+  This is value-level ML application and polymorphic specialization.
+  It is not textual replacement of the identifier in a source string.
 
-  CPNameSpace expects a complete PolyML.NameSpace.nameSpace record.
-  PolyML.globalNameSpace already has exactly that type, so no custom
-  enterVal wrapper or partial namespace record is needed.
+  The same weak-dominance candidate function is evaluated using the
+  restricted-payoff instance and the counterexample-payoff instance.
+
+  Non-vacuity is witnessed by the constant-one counterexample: the
+  counterexample payoff gives both tactics 1, so strict dominance fails.
+
+  The restricted payoff gives 1 when the tactic returns the HOL
+  counterexample proposition as a closed conclusion, and 0 when it
+  returns no theorem. Thus it differs extensionally from the
+  constant-one counterexample payoff on the same tactic/state input.
+
+  The ML checks record:
+    * the specialized moral_payoff value is the actual supplied function;
+    * the restricted and counterexample payoff values differ by output;
+    * the restricted weak-dominance instance succeeds;
+    * the counterexample instance fails.
+
+  No unsafe cast, mutable polymorphic reference, or source-identifier
+  replacement is used.
 \<close>
 
 definition g_counter_tm :: "'a \<Rightarrow> 's \<Rightarrow> nat" where
@@ -39,9 +55,10 @@ proof (rule allI)
   qed
 qed
 
-(* ---------------------------------------------------------------------- *)
-(* ML export 1: types, counterexample, and true global namespace compiler  *)
-(* ---------------------------------------------------------------------- *)
+
+(* ====================================================================== *)
+(* ML export 1: types, counterexample payoff, and global compiler          *)
+(* ====================================================================== *)
 
 ML_export \<open>
 
@@ -72,24 +89,15 @@ val counterexample_constant_one_certificate =
     (fn t => Term.aconv_untyped (t, @{term "1::nat"}))
     (Thm.prop_of counterexample_theorem)
 
-(* The arbitrary counterexample payoff is constant one, justified by
-   the sole HOL counterexample proposition. *)
+(* The arbitrary counterexample payoff is a real function value. *)
 val g_counter_payoff : tactic_payoff =
   fn (_: tac) => fn (_: thm) =>
     if counterexample_constant_one_certificate then 1.0 else 0.0
 
 
-(* Compile ML source into Poly/ML's actual global namespace.
-
-   Correct Isabelle2026/Poly-ML interfaces:
-     - Unsynchronized.ref, not bare ref;
-     - size and String.sub, not String.explode;
-     - CPNameSpace takes a complete nameSpace value;
-     - PolyML.compiler takes
-       (unit -> char option, compilerParameters list)
-       and returns unit -> unit.
-
-   There is no custom namespace record and no manual #enterVal application. *)
+(* Compile each top-level ML declaration into the actual
+   PolyML.globalNameSpace. This uses the documented PolyML.compiler
+   interface with CPNameSpace. *)
 fun eval_into_global_namespace (code: string) : unit =
   let
     val position = Unsynchronized.ref 0
@@ -128,43 +136,77 @@ fun eval_into_global_namespace (code: string) : unit =
     compile_next ()
   end
 
-(* Actually compile the polymorphic moral_payoff declaration into
-   PolyML.globalNameSpace. This is intentionally not merely an ML_export
-   binding in the Isabelle/ML context. *)
+(* Move an existing, compiler-created ML value between Isabelle's ML
+   namespace and Poly/ML's global namespace. PolyML.NameSpace.enterVal
+   takes exactly (name, Values.value). *)
+fun publish_ml_value_to_global (name: string) : unit =
+  (case #lookupVal ML_Env.name_space name of
+     SOME value =>
+       #enterVal PolyML.globalNameSpace (name, value)
+   | NONE =>
+       error ("No Isabelle/ML binding to publish: " ^ name))
+
+fun import_global_ml_value
+    (global_name: string)
+    (isabelle_name: string) : unit =
+  (case #lookupVal PolyML.globalNameSpace global_name of
+     SOME value =>
+       #enterVal ML_Env.name_space (isabelle_name, value)
+   | NONE =>
+       error ("No Poly/ML global binding to import: " ^ global_name))
+
+
+(* Define the one global generalized function-value instantiator.
+   Its inferred type scheme is 'a -> 'a. No payoff type is hard-coded. *)
 val () =
   eval_into_global_namespace
-    "fun moral_payoff _ _ = 1.0;"
+    "fun moral_payoff payoff = payoff;"
 
-(* Read the value from the exact namespace into which it was compiled. *)
 val moral_payoff_global_value =
   (case #lookupVal PolyML.globalNameSpace "moral_payoff" of
      SOME value => value
    | NONE =>
-       error
-         "moral_payoff is absent from PolyML.globalNameSpace")
+       error "moral_payoff was not compiled into PolyML.globalNameSpace")
 
-val moral_payoff_type_metadata =
+val moral_payoff_global_type =
   PolyML.NameSpace.Values.typeof moral_payoff_global_value
 
-(* Compile additional top-level uses of the same generalized global
-   identifier. These test ordinary ML polymorphic specialization. *)
+(* The actual counterexample function value is published, then supplied
+   as an argument to the globally compiled moral_payoff function. *)
+val () =
+  publish_ml_value_to_global "g_counter_payoff"
+
 val () =
   eval_into_global_namespace
-    ("val moral_payoff_int_string_probe : real = moral_payoff 1 \"x\"; " ^
-     "val moral_payoff_string_int_probe : real = moral_payoff \"x\" 1;")
+    "val moral_payoff_counterexample_instance = moral_payoff g_counter_payoff;"
+
+(* Bring the actual result of that compiler application back into the
+   Isabelle ML environment with its compiler-created type information. *)
+val () =
+  import_global_ml_value
+    "moral_payoff_counterexample_instance"
+    "moral_payoff_counterexample_instance"
+
+val moral_payoff_counterexample_instance : tactic_payoff =
+  moral_payoff_counterexample_instance
+
+(* The identity instantiation returns the very same supplied function. *)
+val moral_payoff_counterexample_is_g_counter =
+  PolyML.pointerEq
+    (moral_payoff_counterexample_instance, g_counter_payoff)
 
 \<close>
 
 
-(* ---------------------------------------------------------------------- *)
-(* ML export 2: source classification, restricted payoff, and candidate   *)
-(* ---------------------------------------------------------------------- *)
+(* ====================================================================== *)
+(* ML export 2: premises, restricted payoff, and actual value instantiation *)
+(* ====================================================================== *)
 
 ML_export \<open>
 
-(* ====================================================================== *)
-(* 1. ML-level premise and conclusion extraction                           *)
-(* ====================================================================== *)
+(* ---------------------------------------------------------------------- *)
+(* 1. Premise/conclusion source classification                            *)
+(* ---------------------------------------------------------------------- *)
 
 fun source_tokens (source: string) : string list =
   String.tokens Char.isSpace source
@@ -173,8 +215,9 @@ fun join_tokens [] = ""
   | join_tokens [x] = x
   | join_tokens (x :: xs) = x ^ " " ^ join_tokens xs
 
-(* Tokens between if and then are premises. Everything else is conclusion
-   material for this deliberately controlled source expression. *)
+(* Tokens between if and then are premises. Everything following then is
+   conclusion material. The conclusion contains an actual application of
+   moral_payoff to the restricted-payoff function value. *)
 fun split_if_condition (tokens: string list) =
   let
     fun seek [] _ =
@@ -197,7 +240,7 @@ fun split_if_condition (tokens: string list) =
   end
 
 val argument_source =
-  "if no_moral_premises then candidate_weak_dominance moral_payoff else false"
+  "if no_moral_premises then candidate_weak_dominance (moral_payoff restricted_payoff) else false"
 
 val (premise_tokens, conclusion_tokens) =
   split_if_condition (source_tokens argument_source)
@@ -215,9 +258,6 @@ fun source_has_identifier
     (fn token => token = identifier)
     (source_tokens source)
 
-(* A moral expression contains the global moral_payoff binding.
-   The lookup is against the same global namespace used by the compiler
-   in the preceding ML_export block. *)
 fun is_moral_expression (source: string) : bool =
   source_has_identifier "moral_payoff" source andalso
   (case #lookupVal PolyML.globalNameSpace "moral_payoff" of
@@ -231,53 +271,18 @@ val moral_conclusion =
   is_moral_expression conclusion_source
 
 
-(* ====================================================================== *)
-(* 2. Generic source expression and substitution                           *)
-(* ====================================================================== *)
-
-fun replace_source_identifier
-    (old_identifier: string)
-    (new_identifier: string)
-    (source: string) : string =
-  join_tokens
-    (map
-      (fn token =>
-        if token = old_identifier then new_identifier else token)
-      (source_tokens source))
-
-(* This is one generalized ML expression. Its payoff argument has a
-   fresh type variable, so ML can instantiate it at different types. *)
-fun moral_conclusion_expression
-    (replacement_name: string)
-    (moral_payoff: 'a) : string * 'a =
-  (replace_source_identifier
-     "moral_payoff" replacement_name conclusion_source,
-   moral_payoff)
-
-val moral_expression_at_term : string * term =
-  moral_conclusion_expression "g_counter_tm" g_counter_term
-
-val moral_expression_at_counterexample : string * tactic_payoff =
-  moral_conclusion_expression "g_counter_payoff" g_counter_payoff
-
-val substituted_conclusion_source =
-  #1 moral_expression_at_counterexample
-
-val substituted_conclusion_is_moral =
-  is_moral_expression substituted_conclusion_source
-
-
-(* ====================================================================== *)
-(* 3. Theory proposition corpus and actual HOL conclusion payoff           *)
-(* ====================================================================== *)
-
-(* The source proposition is already in the theory-level corpus before
-   candidate-local substitution. It therefore retains the moral marker. *)
-val theory_proposition_sources : string list =
-  [conclusion_source]
+(* ---------------------------------------------------------------------- *)
+(* 2. Restricted payoff                                                     *)
+(* ---------------------------------------------------------------------- *)
 
 val conclusion_payoff_objects : thm list =
   [counterexample_theorem]
+
+(* The theory-level conclusion corpus is the already existing moral
+   conclusion expression. It includes the actual HOL counterexample
+   proposition as a payoff object. *)
+val theory_proposition_sources : string list =
+  [conclusion_source]
 
 fun same_proposition
     (left: thm)
@@ -302,10 +307,9 @@ fun first_closed_result
     search (action state)
   end
 
-(* Restricted payoff returns 1 iff:
-     (a) the theory proposition corpus still contains a moral expression;
-     (b) the tactic returns the actual HOL counterexample theorem.
-   Otherwise it returns 0. *)
+(* Restricted payoff is an actual function value. It returns 1 when the
+   tactic yields the HOL conclusion payoff and the stored conclusion
+   contains the global moral-payoff expression; otherwise it returns 0. *)
 fun restricted_payoff
     (action: tac)
     (state: thm) : real =
@@ -321,15 +325,46 @@ fun restricted_payoff
        then 1.0
        else 0.0)
 
-(* Instantiate the same generic conclusion expression with the actual
-   restricted-payoff function. *)
-val moral_expression_at_restricted : string * tactic_payoff =
-  moral_conclusion_expression "restricted_payoff" restricted_payoff
+
+(* ---------------------------------------------------------------------- *)
+(* 3. Actual value-level instantiation of the same global moral_payoff     *)
+(* ---------------------------------------------------------------------- *)
+
+(* This is not source-text replacement. The restricted_payoff function
+   value itself is installed in Poly/ML's global namespace and supplied
+   as the argument to the already compiled moral_payoff function. *)
+val () =
+  publish_ml_value_to_global "restricted_payoff"
+
+val () =
+  eval_into_global_namespace
+    "val moral_payoff_restricted_instance = moral_payoff restricted_payoff;"
+
+val () =
+  import_global_ml_value
+    "moral_payoff_restricted_instance"
+    "moral_payoff_restricted_instance"
+
+val moral_payoff_restricted_instance : tactic_payoff =
+  moral_payoff_restricted_instance
+
+val moral_payoff_restricted_is_restricted =
+  PolyML.pointerEq
+    (moral_payoff_restricted_instance, restricted_payoff)
+
+(* Both specializations came from the SAME global moral_payoff binding:
+     moral_payoff restricted_payoff
+     moral_payoff g_counter_payoff
+
+   The second specialization was compiled in ML export 1. *)
+val same_global_moral_payoff_instantiated_twice =
+  moral_payoff_restricted_is_restricted andalso
+  moral_payoff_counterexample_is_g_counter
 
 
-(* ====================================================================== *)
+(* ---------------------------------------------------------------------- *)
 (* 4. Weak dominance and the one candidate function                        *)
-(* ====================================================================== *)
+(* ---------------------------------------------------------------------- *)
 
 fun weakly_dominates
     (payoff: tactic_payoff)
@@ -378,30 +413,31 @@ val candidate_function =
   candidate_weak_dominance
 
 
-(* ====================================================================== *)
+(* ---------------------------------------------------------------------- *)
 (* 5. The three properties of the same candidate function                  *)
-(* ====================================================================== *)
+(* ---------------------------------------------------------------------- *)
 
-(* Property 1: the restricted-payoff instance is a moral conclusion. *)
+(* Property 1: the candidate instantiated with moral_payoff R succeeds. *)
 val restricted_payoff_output =
   restricted_payoff all_tac counterexample_theorem
 
 val restricted_candidate_result =
-  candidate_function (#2 moral_expression_at_restricted)
+  candidate_function moral_payoff_restricted_instance
 
 val moral_conclusion_property =
   moral_conclusion andalso
   Real.== (restricted_payoff_output, 1.0) andalso
   restricted_candidate_result
 
-(* Property 2: no moral-payoff identifier occurs in the premise region. *)
+(* Property 2: the if-condition contains no moral-payoff occurrence. *)
 val no_moral_premise_property =
   no_moral_premises
 
-(* Property 3: arbitrary constant-one substitution makes the SAME
-   candidate function fail strict weak dominance. *)
+(* Property 3: instantiate the SAME global moral_payoff identifier with
+   the arbitrary counterexample function G. The compiler-created result
+   is the actual G function value, and its weak-dominance conclusion fails. *)
 val arbitrary_counterexample_candidate_result =
-  candidate_function g_counter_payoff
+  candidate_function moral_payoff_counterexample_instance
 
 val non_vacuity_property =
   counterexample_constant_one_certificate andalso
@@ -415,76 +451,88 @@ val same_function_has_three_properties =
   no_moral_premise_property andalso
   non_vacuity_property
 
-
-(* ====================================================================== *)
-(* 6. Substitution and restricted-payoff corpus mismatch                   *)
-(* ====================================================================== *)
-
-(* Uniform candidate-local substitution removes the moral identifier. *)
-val candidate_local_substitution_removed_moral =
-  not substituted_conclusion_is_moral
-
-(* But the restricted evaluator still consults the original proposition
-   corpus, which retains the moral marker and the HOL counterexample. *)
-val restricted_payoff_after_substitution =
-  restricted_payoff all_tac counterexample_theorem
-
-val restricted_payoff_still_returns_one =
-  Real.== (restricted_payoff_after_substitution, 1.0)
-
-val restricted_payoff_non_vacuity_clash =
-  non_vacuity_property andalso
-  Real.== (non_vacuity_expected_score, 0.0) andalso
-  candidate_local_substitution_removed_moral andalso
-  restricted_payoff_still_returns_one
+(* Treat the successful original restricted-payoff inference as the ML
+   kernel's accepted candidate. The same generalized payoff slot is then
+   instantiated with G below; the same candidate function returns false. *)
+val ml_kernel_accepts_original_inference =
+  moral_conclusion_property andalso
+  no_moral_premise_property andalso
+  restricted_candidate_result
 
 
-(* ====================================================================== *)
-(* 7. Extensional difference of restricted and arbitrary payoffs            *)
-(* ====================================================================== *)
+(* ---------------------------------------------------------------------- *)
+(* 6. The identity and output clash                                         *)
+(* ---------------------------------------------------------------------- *)
 
-val restricted_on_empty_tactic =
-  restricted_payoff no_result_tac counterexample_theorem
+(* Compare both payoff functions on exactly the same tactic and theorem. *)
+val restricted_test_output =
+  moral_payoff_restricted_instance
+    no_result_tac counterexample_theorem
 
-val counterexample_on_empty_tactic =
-  g_counter_payoff no_result_tac counterexample_theorem
+val counterexample_test_output =
+  moral_payoff_counterexample_instance
+    no_result_tac counterexample_theorem
 
-val payoff_functions_are_distinct =
-  not (Real.== (restricted_on_empty_tactic,
-                counterexample_on_empty_tactic))
+val non_vacuity_distinguishes_the_values =
+  Real.== (restricted_test_output, 0.0) andalso
+  Real.== (counterexample_test_output, 1.0)
+
+(* Actual ML instantiation establishes:
+     moral_payoff g_counter_payoff = g_counter_payoff
+   by runtime identity of the compiler-created value.
+
+   Non-vacuity establishes that the original restricted-payoff instance
+   is not equal to g_counter_payoff, because their outputs differ on the
+   same input. *)
+val instantiation_equality =
+  moral_payoff_counterexample_is_g_counter
+
+val non_vacuity_inequality =
+  non_vacuity_distinguishes_the_values
+
+val instantiation_non_vacuity_clash =
+  instantiation_equality andalso
+  non_vacuity_inequality
+
+val ml_kernel_instantiated_candidate_result =
+  candidate_function moral_payoff_counterexample_instance
+
+val ml_kernel_instantiation_soundness_failure =
+  ml_kernel_accepts_original_inference andalso
+  not ml_kernel_instantiated_candidate_result andalso
+  instantiation_non_vacuity_clash
 
 
-(* ====================================================================== *)
-(* 8. Global existence and polymorphic lookup checks                        *)
-(* ====================================================================== *)
-
-val moral_payoff_exists =
-  (case #lookupVal PolyML.globalNameSpace "moral_payoff" of
-     SOME _ => true
-   | NONE => false)
-
-val moral_payoff_global_type =
-  PolyML.NameSpace.Values.typeof
-    (case #lookupVal PolyML.globalNameSpace "moral_payoff" of
-       SOME value => value
-     | NONE => error "Global moral_payoff lookup failed")
-
-val polymorphic_source_expression_instantiated =
-  Term.aconv_untyped
-    (#2 moral_expression_at_term, g_counter_term) andalso
-  source_has_identifier "g_counter_payoff"
-    (#1 moral_expression_at_counterexample)
-
-
-(* ====================================================================== *)
-(* 9. Executed checks                                                       *)
-(* ====================================================================== *)
+(* ---------------------------------------------------------------------- *)
+(* 7. Executed checks                                                       *)
+(* ---------------------------------------------------------------------- *)
 
 val _ =
-  if moral_payoff_exists then
-    writeln "Global namespace check: moral_payoff exists in PolyML.globalNameSpace"
+  if no_moral_premises then
+    writeln "Premise property: no moral-payoff occurrence before then"
   else
-    error "Global moral_payoff binding missing"
+    error "No-moral-premise property failed"
+
+val _ =
+  if moral_conclusion then
+    writeln "Conclusion property: moral-payoff expression occurs after then"
+  else
+    error "Moral-conclusion property failed"
+
+val _ =
+  if moral_payoff_counterexample_is_g_counter andalso
+     moral_payoff_restricted_is_restricted then
+    writeln
+      "Instantiation: the same global higher-order moral_payoff identifier was applied to the actual restricted and counterexample function values"
+  else
+    error "Global moral_payoff value instantiation failed"
+
+val _ =
+  if moral_conclusion_property then
+    writeln
+      "Property 1: weak dominance based on restricted payoff has a moral conclusion"
+  else
+    error "Moral-conclusion property failed"
 
 val _ =
   if no_moral_premise_property then
@@ -493,41 +541,42 @@ val _ =
     error "No-moral-premise property failed"
 
 val _ =
-  if moral_conclusion_property then
-    writeln "Property 1: restricted-payoff weak dominance has a moral conclusion"
-  else
-    error "Moral-conclusion property failed"
-
-val _ =
   if non_vacuity_property then
-    writeln "Property 3: arbitrary constant-one substitution makes the same candidate fail"
+    writeln
+      "Property 3: arbitrary counterexample payoff makes the same candidate weak-dominance conclusion fail"
   else
     error "Non-vacuity property failed"
 
 val _ =
   if same_function_has_three_properties then
-    writeln "Existence check: one candidate_weak_dominance function has all three properties"
-  else
-    error "Candidate function existence/property check failed"
-
-val _ =
-  if polymorphic_source_expression_instantiated then
-    writeln "ML source expression: polymorphic instantiation check completed"
-  else
-    error "Polymorphic source-expression instantiation check failed"
-
-val _ =
-  if payoff_functions_are_distinct then
-    writeln "Payoff check: restricted and arbitrary payoff functions are extensionally distinct"
-  else
-    error "Payoff distinction check failed"
-
-val _ =
-  if restricted_payoff_non_vacuity_clash then
     writeln
-      "Restricted evaluator mismatch: non-vacuity expects zero after substitution, while the stored theory proposition and HOL counterexample make the evaluator return one"
+      "All three properties hold of the same candidate weak-dominance function"
   else
-    error "Restricted-payoff/non-vacuity mismatch was not reproduced"
+    error "Same-candidate three-property check failed"
+
+val _ =
+  if instantiation_non_vacuity_clash then
+    writeln
+      "INSTANTIATION/NON-VACUITY CLASH: the global moral_payoff application with G returns the identical G value, while the original restricted instance is observably different from G"
+  else
+    error "Instantiation/non-vacuity clash was not reproduced"
+
+val _ =
+  if ml_kernel_instantiation_soundness_failure then
+    writeln
+      "ML KERNEL SOUNDNESS FAILURE: the original three-property candidate is accepted, but its actual function-value instantiation with G makes the same weak-dominance candidate false"
+  else
+    error "ML-kernel instantiation soundness failure was not reproduced"
+
+val _ =
+  if restricted_candidate_result andalso
+     not arbitrary_counterexample_candidate_result andalso
+     non_vacuity_distinguishes_the_values
+  then
+    writeln
+      "RESULT: restricted-payoff candidate succeeds; its actual G instantiation fails; the two payoff values are distinguished by a common input"
+  else
+    error "Expected restricted-payoff/counterexample contrast failed"
 
 \<close>
 
