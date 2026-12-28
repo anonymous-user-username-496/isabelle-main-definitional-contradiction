@@ -54,6 +54,7 @@ qed
 (* ---------------------------------------------------------------------- *)
 (* ML export 1: the globally exported polymorphic payoff and counterexample *)
 (* ---------------------------------------------------------------------- *)
+ML_export \<open>
 val () =
   let
     val ns = PolyML.globalNameSpace
@@ -73,9 +74,6 @@ val () =
   in
     run ()
   end
-
-ML_export \<open>
-
 type tac = thm -> thm Seq.seq
 type tactic_payoff = tac -> thm -> real
 
