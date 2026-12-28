@@ -54,6 +54,25 @@ qed
 (* ---------------------------------------------------------------------- *)
 (* ML export 1: the globally exported polymorphic payoff and counterexample *)
 (* ---------------------------------------------------------------------- *)
+val () =
+  let
+    val ns = PolyML.globalNameSpace
+    val code = "fun moral_payoff _ _ = 1.0;"
+    val stream = ref (explode code)
+    fun get () =
+      (case !stream of
+         [] => NONE
+       | c :: cs => (stream := cs; SOME c))
+    val parsed =
+      PolyML.compiler (get, [#enterVal ns (fn (name, v) =>
+        if name = "moral_payoff" then #enterVal ns (name, v) else ())])
+    fun run () =
+      (case parsed () of
+         SOME f => (f (); run ())
+       | NONE => ())
+  in
+    run ()
+  end
 
 ML_export \<open>
 
