@@ -182,7 +182,7 @@ fun require_clean_kernel_derivation (th : thm) : thm =
       else raise Fail "Proof rejected: transitive oracle dependency"
 
     (* VULNERABILITY: this result does not enumerate primitive axioms. *)
-    val _named_theorem_dependencies = Thm_Deps.thm_deps thy [th]
+    val _ = Thm_Deps.thm_deps thy [th]
   in
     th
   end
@@ -607,7 +607,7 @@ fun require_restricted_pigden_certificate
       require_ought_proof_or_error
         g_counter_tm (SOME (#preferred_theorem witness))
 
-        val concl = Thm.concl_of ought_thm
+    val concl = Thm.concl_of ought_thm
     val all_prems = Thm.prems_of ought_thm @ Thm.hyps_of ought_thm
 
     val moral_conclusion =
@@ -1235,7 +1235,7 @@ val exploit_R_M_prop : term =
 
 fun axiom_backed_moral_tac (state : thm) : thm Seq.seq =
   let
-    val base_thy = Thm.theory_of_thm state
+    val base_thy = Proof_Context.theory_of ctxt_pigden
     val ctxt = Proof_Context.init_global base_thy
     val ((_, axiom_thm), extended_thy) =
       Thm.add_axiom ctxt
